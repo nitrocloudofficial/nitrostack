@@ -59,6 +59,7 @@ type Admin = { actor: string; tenant?: string; source: ChangeSource };
 
 export function startControlPlane(config: RuntimeConfig, log: (message: string) => void) {
   const deliveries = new Set<string>();
+  const inFlight = new Map<string, Promise<{ status: number; body: unknown }>>();
 
   async function authenticate(req: IncomingMessage, tenant: string): Promise<Admin> {
     const token = bearerToken(req.headers.authorization);
@@ -140,12 +141,28 @@ export function startControlPlane(config: RuntimeConfig, log: (message: string) 
       safeEqual(signature, createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex'))
     );
     if (!valid) throw new HttpError(401, 'Invalid signature');
-    if (delivery) {
-      if (deliveries.has(delivery)) return send(res, 200, { duplicate: true });
-      deliveries.add(delivery);
-      if (deliveries.size > 1000) deliveries.delete(deliveries.values().next().value!);
+    if (deliveries.has(delivery)) return send(res, 200, { duplicate: true });
+    const pending = inFlight.get(delivery);
+    if (pending) {
+      await pending;
+      return send(res, 200, { duplicate: true });
     }
 
+    const work = applyWebhook(raw);
+    if (delivery) inFlight.set(delivery, work);
+    try {
+      const result = await work;
+      if (delivery) {
+        deliveries.add(delivery);
+        if (deliveries.size > 1000) deliveries.delete(deliveries.values().next().value!);
+      }
+      return send(res, result.status, result.body);
+    } finally {
+      if (delivery) inFlight.delete(delivery);
+    }
+  }
+
+  async function applyWebhook(raw: string) {
     const event = parseJson(raw);
     const tenant = typeof event.tenantId === 'string' ? event.tenantId : undefined;
     const by: ChangedBy = { actor: typeof event.actor === 'string' ? event.actor : 'webhook', source: 'webhook' };
@@ -153,14 +170,14 @@ export function startControlPlane(config: RuntimeConfig, log: (message: string) 
     if (event.type === 'policy.changed') {
       policyService().invalidate(tenant);
       log(`webhook: refresh ${tenant ?? 'all teams'}`);
-      return send(res, 202, { refreshed: tenant ?? 'all' });
+      return { status: 202, body: { refreshed: tenant ?? 'all' } };
     }
     if (event.type === 'policy.activate') {
       if (config.webhook.mode !== 'activate') throw new HttpError(403, 'Set GUARDRAILS_WEBHOOK_MODE=activate to accept policy changes by webhook');
       if (!tenant) throw new HttpError(422, 'tenantId required');
       const expected = typeof event.expectedRevision === 'number' ? event.expectedRevision : undefined;
       const head = await policyService().patchSettings(tenant, settingsSchema.partial().strict().parse(event.settings ?? {}), expected, by);
-      return send(res, 200, head);
+      return { status: 200, body: head };
     }
     throw new HttpError(422, 'Unknown event type');
   }

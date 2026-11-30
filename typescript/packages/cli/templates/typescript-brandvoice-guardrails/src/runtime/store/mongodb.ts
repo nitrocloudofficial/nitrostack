@@ -17,6 +17,7 @@ import {
   RevisionConflictError,
   type ChangeListener,
   type ChangeSource,
+  type ActivationAudit,
   type NewVersion,
   type PolicyHead,
   type PolicyStore,
@@ -109,7 +110,8 @@ export class MongoPolicyStore implements PolicyStore {
     policyId: string,
     version: number,
     expectedRevision: number,
-    by: { actor: string; source: ChangeSource }
+    by: { actor: string; source: ChangeSource },
+    audit?: ActivationAudit
   ) {
     if (!(await this.getVersion(tenantId, policyId, version))) throw new Error('Unknown policy version');
     const _id = headId(tenantId, policyId);
@@ -118,6 +120,7 @@ export class MongoPolicyStore implements PolicyStore {
       policyId,
       activeVersion: version,
       revision: expectedRevision + 1,
+      ...(audit && { audit }),
       updatedBy: by.actor,
       source: by.source,
       updatedAt: new Date().toISOString(),

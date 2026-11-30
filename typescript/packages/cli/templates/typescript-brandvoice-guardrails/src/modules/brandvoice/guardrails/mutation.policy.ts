@@ -60,7 +60,7 @@ const review = (id: string, ...all: Conditions): Rule => ({
  * Code-owned floor. Evaluated with every stored policy and cannot be removed by a policy
  * change from the dashboard, the API, a webhook or the database: tenant isolation, no
  * profanity, no binding promises, absolute reach ceilings, the organization boundary from
- * `seeds/teams.json` and review of official retractions. Deny beats every other effect, so
+ * `seeds/teams.json` and review of official posts and retractions. Deny beats every other effect, so
  * a stored `allow` cannot override it.
  */
 export function floorRules(teamId: string): Rule[] {
@@ -90,6 +90,7 @@ export function floorRules(teamId: string): Rule[] {
     );
   }
   rules.push(review('official-retraction', when('retraction', 'eq', true), when('audience', 'eq', 'official')));
+  rules.push(review('official-post', when('audience', 'eq', 'official'), when('retraction', 'eq', false)));
   return rules;
 }
 
@@ -133,7 +134,6 @@ export function buildMutationPolicy(teamId: string, settings: Settings, version 
   }
 
   // 2. Human review ------------------------------------------------------------
-  rules.push(review('official-post', when('audience', 'eq', 'official'), when('retraction', 'eq', false)));
   if (settings.reviewRetraction) rules.push(review('message-retraction', when('retraction', 'eq', true)));
   rules.push(review('slang-review', when('slang', 'gt', settings.slang)));
   rules.push(review('reach-review', when('reach', 'gt', settings.reach), when('retraction', 'eq', false)));

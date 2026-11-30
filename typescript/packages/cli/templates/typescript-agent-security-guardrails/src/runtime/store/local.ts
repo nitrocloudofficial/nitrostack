@@ -19,6 +19,7 @@ import {
   RevisionConflictError,
   type ChangeListener,
   type ChangeSource,
+  type ActivationAudit,
   type NewVersion,
   type PolicyHead,
   type PolicyStore,
@@ -90,8 +91,7 @@ export class LocalPolicyStore implements PolicyStore {
       version: exact ?? (existing.at(-1)?.version ?? 0) + 1,
       createdAt: new Date().toISOString(),
     };
-    this.data.versions.push(record);
-    this.save();
+    this.save({ ...this.data, versions: [...this.data.versions, record] });
     return clone(record);
   }
 
@@ -100,7 +100,8 @@ export class LocalPolicyStore implements PolicyStore {
     policyId: string,
     version: number,
     expectedRevision: number,
-    by: { actor: string; source: ChangeSource }
+    by: { actor: string; source: ChangeSource },
+    audit?: ActivationAudit
   ) {
     if (!(await this.getVersion(tenantId, policyId, version))) throw new Error('Unknown policy version');
     const index = this.data.heads.findIndex((h) => key(h.tenantId, h.policyId) === key(tenantId, policyId));
@@ -111,13 +112,14 @@ export class LocalPolicyStore implements PolicyStore {
       policyId,
       activeVersion: version,
       revision: expectedRevision + 1,
+      ...(audit && { audit }),
       updatedBy: by.actor,
       source: by.source,
       updatedAt: new Date().toISOString(),
     };
-    if (index < 0) this.data.heads.push(head);
-    else this.data.heads[index] = head;
-    this.save();
+    const heads = [...this.data.heads];
+    heads[index < 0 ? heads.length : index] = head;
+    this.save({ ...this.data, heads });
     for (const listener of this.listeners) listener({ tenantId, policyId });
     return clone(head);
   }
@@ -134,8 +136,8 @@ export class LocalPolicyStore implements PolicyStore {
   async writeTeam(tenantId: string, state: unknown, etag: number | null) {
     const current = this.teams.get(tenantId)?.etag ?? 0;
     if (etag !== null && etag !== current) return false;
-    this.teams.set(tenantId, { state: this.kind === 'file' ? undefined : clone(state), etag: current + 1 });
     if (this.kind === 'file') this.writeJson(tenantId + '.json', state);
+    this.teams.set(tenantId, { state: this.kind === 'file' ? undefined : clone(state), etag: current + 1 });
     return true;
   }
 
@@ -148,8 +150,9 @@ export class LocalPolicyStore implements PolicyStore {
     return this.data.versions.filter((v) => v.tenantId === tenantId && v.policyId === policyId);
   }
 
-  private save() {
-    if (this.kind === 'file') this.writeJson('policies.json', this.data);
+  private save(data: Data) {
+    if (this.kind === 'file') this.writeJson('policies.json', data);
+    this.data = data;
   }
 
   private readJson<T>(file: string): T | undefined {
@@ -165,7 +168,12 @@ export class LocalPolicyStore implements PolicyStore {
     const path = join(this.directory!, file);
     const temporary = `${path}.${randomUUID()}.tmp`;
     writeFileSync(temporary, JSON.stringify(value), { mode: 0o600 });
-    renameSync(temporary, path);
+    try {
+      renameSync(temporary, path);
+    } catch (error) {
+      rmSync(temporary, { force: true });
+      throw error;
+    }
   }
 }
 

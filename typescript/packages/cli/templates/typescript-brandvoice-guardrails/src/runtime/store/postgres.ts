@@ -17,6 +17,7 @@ import {
   RevisionConflictError,
   type ChangeListener,
   type ChangeSource,
+  type ActivationAudit,
   type NewVersion,
   type PolicyHead,
   type PolicyStore,
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS policy_heads (
   updated_at timestamptz NOT NULL,
   PRIMARY KEY (tenant_id, policy_id)
 );
+ALTER TABLE policy_heads ADD COLUMN IF NOT EXISTS audit jsonb;
 CREATE TABLE IF NOT EXISTS team_state (
   tenant_id text PRIMARY KEY,
   etag integer NOT NULL,
@@ -67,6 +69,7 @@ const toHead = (row: any): PolicyHead => ({
   policyId: row.policy_id,
   activeVersion: row.active_version,
   revision: row.revision,
+  ...(row.audit && { audit: row.audit }),
   updatedBy: row.updated_by,
   source: row.source,
   updatedAt: new Date(row.updated_at).toISOString(),
@@ -180,20 +183,22 @@ export class PostgresPolicyStore implements PolicyStore {
     policyId: string,
     version: number,
     expectedRevision: number,
-    by: { actor: string; source: ChangeSource }
+    by: { actor: string; source: ChangeSource },
+    audit?: ActivationAudit
   ) {
     if (!(await this.getVersion(tenantId, policyId, version))) throw new Error('Unknown policy version');
-    const values = [tenantId, policyId, version, expectedRevision + 1, by.actor, by.source, new Date()];
+    const values = [tenantId, policyId, version, expectedRevision + 1, by.actor, by.source, new Date(), audit ?? null];
     const { rows } =
       expectedRevision === 0
         ? await this.pool.query(
-            `INSERT INTO policy_heads VALUES ($1, $2, $3, $4, $5, $6, $7)
+            `INSERT INTO policy_heads (tenant_id, policy_id, active_version, revision, updated_by, source, updated_at, audit)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (tenant_id, policy_id) DO NOTHING RETURNING *`,
             values
           )
         : await this.pool.query(
-            `UPDATE policy_heads SET active_version = $3, revision = $4, updated_by = $5, source = $6, updated_at = $7
-             WHERE tenant_id = $1 AND policy_id = $2 AND revision = $8 RETURNING *`,
+            `UPDATE policy_heads SET active_version = $3, revision = $4, updated_by = $5, source = $6, updated_at = $7, audit = $8
+             WHERE tenant_id = $1 AND policy_id = $2 AND revision = $9 RETURNING *`,
             [...values, expectedRevision]
           );
     if (rows[0]) return toHead(rows[0]);

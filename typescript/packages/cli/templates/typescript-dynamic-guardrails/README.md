@@ -117,6 +117,8 @@ On startup the demo profile prints a generated control-plane admin key and webho
 
 ### How replicas stay in sync
 
+An activation saves its revision and audit event together. The dashboard shows that event immediately. Before the next activation, the server copies the event into team history. Resetting demo fixtures preserves the policy activation history. Mutation events carry the revision that evaluated the request.
+
 Each server caches the compiled policy per team. A change made through this server invalidates the cache immediately. Changes made elsewhere arrive by push (MongoDB change stream, Postgres `LISTEN/NOTIFY`), by the head-revision poll every `GUARDRAILS_POLL_MS`, or by a signed webhook, whichever comes first. If the store is unreachable, the last known good policy is served for up to `GUARDRAILS_MAX_STALE_MS`, after which guarded calls fail closed.
 
 ### REST control plane
@@ -181,7 +183,7 @@ Include the workload or application name and environment when creating resources
 
 An agent can repeatedly call the same tool while the organization's operating rules change. NitroStack verifies a caller, loads the current policy, resolves trusted facts and evaluates rules before entering a protected handler. A quota change takes effect on the next call. Server-owned ceilings and tenant boundaries still apply, including during human-approved replays.
 
-The application module registers identity and access guardrails. Each validated mutation runs as a guarded SDK Tool inside a serialized team-state transaction. The context resolver supplies projected cost, GPU allocation, region, environment and ownership. The SDK evaluator selects a rule and the invocation's audit hook captures its decision. Only an allowed handler installs the simulated resource projection. Policy, approvals, resources and audit events commit together in a local JSON snapshot.
+The application module registers identity and access guardrails. Each validated mutation runs as a guarded SDK Tool inside a serialized team-state transaction. The context resolver supplies projected cost, GPU allocation, region, environment and ownership. The SDK evaluator selects a rule and the invocation's audit hook captures its decision. Only an allowed handler installs the simulated resource projection. Approvals, resources and mutation audit events commit together in team state.
 
 The SDK preview returns a safe error for a non-allow decision. The application records pending approvals around the SDK call and returns a structured decision to the client. Review reuses the original identity and arguments. A changed revision or changed cost/allocation facts invalidate the previous review authority. A fresh evaluation can block the operation, open another review or allow execution. Retrying a completed review returns its terminal status.
 

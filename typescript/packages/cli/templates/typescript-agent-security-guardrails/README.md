@@ -82,6 +82,8 @@ Preview compares recent request facts under the draft settings. Saving creates a
 
 ### How replicas stay in sync
 
+An activation saves its revision and audit event together. The dashboard shows that event immediately. Before the next activation, the server copies the event into team history. Resetting demo fixtures preserves the policy activation history. Mutation events carry the revision that evaluated the request.
+
 Each server caches the compiled policy per team. A change made through this server invalidates the cache immediately. Changes made elsewhere arrive by push (MongoDB change stream, Postgres `LISTEN/NOTIFY`), by the head-revision poll every `GUARDRAILS_POLL_MS`, or by a signed webhook, whichever comes first. If the store is unreachable, the last known good policy is served for up to `GUARDRAILS_MAX_STALE_MS`, after which guarded calls fail closed.
 
 ### REST control plane

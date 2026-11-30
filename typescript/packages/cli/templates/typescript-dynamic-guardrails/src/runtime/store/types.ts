@@ -46,7 +46,15 @@ export interface PolicyVersionRecord {
   createdAt: string;
 }
 
+/** Committed with the head, then copied to team history before the next activation. */
+export interface ActivationAudit {
+  event: 'UPDATED' | 'RESET' | 'ROLLBACK';
+  reason: string;
+  details: unknown;
+}
+
 export interface PolicyHead {
+  audit?: ActivationAudit;
   tenantId: string;
   policyId: string;
   activeVersion: number;
@@ -92,7 +100,8 @@ export interface PolicyStore {
     policyId: string,
     version: number,
     expectedRevision: number,
-    by: { actor: string; source: ChangeSource }
+    by: { actor: string; source: ChangeSource },
+    audit?: ActivationAudit
   ): Promise<PolicyHead>;
 
   /** Opaque per-team document. `etag` guards concurrent writers (null = create). */

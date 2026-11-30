@@ -23,6 +23,7 @@ import {
 } from '../domain/schemas.js';
 import { ADMIN_ACCESS } from '../guardrails/access.guardrails.js';
 import { runGuardedOperation } from '../guardrails/guarded-operation.js';
+import { MUTATION_POLICY_ID } from '../guardrails/mutation.policy.js';
 import { policyImpact } from '../guardrails/policy-impact.js';
 import { policyService, seedSettings } from '../guardrails/policy-service.js';
 import { compileTeamPolicy } from '../guardrails/policy-settings.js';
@@ -56,13 +57,14 @@ export class AdministrationTools {
     inputSchema: simulatePolicyInput,
   })
   @Guardrail(ADMIN_ACCESS)
-  simulatePolicy(args: z.infer<typeof simulatePolicyInput>, ctx: ExecutionContext) {
+  async simulatePolicy(args: z.infer<typeof simulatePolicyInput>, ctx: ExecutionContext) {
     const team = caller(ctx).tenantId;
 
+    const active = await policyService().provider.getActive(team, MUTATION_POLICY_ID);
     return readTeamState(team, (state) => {
       const draft = compileTeamPolicy(team, args.settings);
       const pending = state.approvals.filter((a) => a.status === 'pending').length;
-      return policyImpact(compileTeamPolicy(team, state.settings, state.revision), draft, state.decisions, pending);
+      return policyImpact(active, draft, state.decisions, pending);
     });
   }
 
@@ -121,6 +123,7 @@ export class AdministrationTools {
         actor: identity.principalId,
         tool: 'review_approval',
         event: 'REPLAY',
+        version: result.revision,
         reason: result.reason,
         attempt: item.id,
         details: { replay: result.attempt },
@@ -145,7 +148,12 @@ export class AdministrationTools {
     const next = await policyService().publishSettings(team, seedSettings(team), head.revision, by, 'reset');
     await updateTeamState(team, (state) => {
       const { resources, approvals, decisions, next: counter } = seedTeamState(team);
-      Object.assign(state, { resources, approvals, decisions, next: counter, history: [] });
+      // Reset operational fixtures while retaining the policy activation trail.
+      const history = state.history.filter(entry =>
+        entry.event === 'UPDATED' || entry.event === 'ROLLBACK' ||
+        (entry.event === 'RESET' && entry.tool !== 'reset_demo')
+      );
+      Object.assign(state, { resources, approvals, decisions, next: counter, history });
       appendAudit(state, { actor: by.actor, tool: 'reset_demo', event: 'RESET', reason: 'Team fixtures restored' });
     });
     return { revision: next.revision };

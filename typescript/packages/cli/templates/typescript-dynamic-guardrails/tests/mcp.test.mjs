@@ -447,6 +447,20 @@ test('CloudOps Guardian over HTTP MCP', async (t) => {
     const revision = (await admin('GET', path)).body.head.revision;
     const activated = await admin('POST', path + '/activate', { version: draft.body.version }, { headers: { 'if-match': String(revision) } });
     assert.equal(activated.status, 200);
+    const proposed = (await snapshot()).settings;
+    const dashboard = await call(owner, 'simulate_policy', { settings: proposed });
+    const rest = await admin('POST', path + '/simulate', { settings: proposed });
+    assert.ok(dashboard.changed.some((change) => change.current.reason === 'anything'));
+    assert.deepEqual(dashboard, rest.body);
+    const platformPolicy = '/guardrails/v1/policies/platform/cloud-mutation';
+    const custom = await admin('POST', platformPolicy + '/versions', { policy: allowAll });
+    assert.equal((await admin('POST', platformPolicy + '/activate', { version: custom.body.version })).status, 200);
+    const deployment = await call(await connect('platform-admin'), 'deploy_application', {
+      region: 'Mumbai', machine: 'general', cpu: 1, memory: 4, gpu: 0, count: 1,
+      environment: 'production', application: 'api', release: 'v1',
+    });
+    assert.equal(deployment.decision, 'REQUIRE_APPROVAL');
+    assert.equal(deployment.reason, 'production-deployment');
     assert.equal((await provision({ ...gpu, gpu: 17, count: 1 })).reason, 'absolute-gpu-ceiling');
     const platform = await connect('platform-agent');
     assert.equal((await call(platform, 'delete_resource', deletion)).reason, 'resource-access');
@@ -473,6 +487,11 @@ test('CloudOps Guardian over HTTP MCP', async (t) => {
     const signedActivate = 'sha256=' + createHmac('sha256', webhookSecret).update(ts + '.' + activate).digest('hex');
     const refused = await admin('POST', '/guardrails/webhook', activate, { headers: { 'x-nitro-signature': signedActivate, 'x-nitro-timestamp': ts } });
     assert.equal(refused.status, 403);
+
+    await reset();
+    const resetHistory = (await snapshot()).history;
+    assert.ok(resetHistory.some(e => e.event === 'ROLLBACK' && e.version === back.body.revision));
+    assert.ok(resetHistory.some(e => e.event === 'RESET' && e.tool === 'update_policy'));
 
     const health = await fetch(adminUrl + '/healthz/guardrails').then((r) => r.json());
     assert.deepEqual([health.profile, health.store, health.push], ['demo', 'file', 'store']);

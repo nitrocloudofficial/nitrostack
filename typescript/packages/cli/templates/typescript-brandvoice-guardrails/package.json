@@ -12,7 +12,7 @@
     "upgrade": "nitrostack-cli upgrade",
     "install:all": "nitrostack-cli install",
     "widget": "npm --prefix src/widgets",
-    "test": "npm run build && node --test --test-force-exit dist/modules/brandvoice/__tests__/*.test.js && node --test tests/mcp.test.mjs",
+    "test": "npm run build && node --test --test-force-exit dist/modules/brandvoice/__tests__/*.test.js && node --test --test-force-exit tests/mcp.test.mjs tests/policy-runtime.test.mjs",
     "test:widget": "npm run build && node --test tests/widget.test.mjs",
     "policy": "node scripts/policy.mjs",
     "start:production": "GUARDRAILS_PROFILE=production npm run start:prod"

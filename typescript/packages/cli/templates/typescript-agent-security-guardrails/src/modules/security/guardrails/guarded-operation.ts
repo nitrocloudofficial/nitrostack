@@ -151,6 +151,7 @@ export async function runGuardedOperation(
   // 4. Audit -------------------------------------------------------------------
   const actor = identity.principalId;
   const correlation = {
+    version: revision,
     attempt,
     resource: 'workspaceId' in args ? args.workspaceId : projection.affected[0],
   };

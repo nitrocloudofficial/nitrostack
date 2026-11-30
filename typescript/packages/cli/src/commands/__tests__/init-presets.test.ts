@@ -137,7 +137,7 @@ describe('Scaffolded presets compile and run', () => {
     // Server registration needs a widget resource. The template browser suite builds and
     // exercises the real widget. This CLI test runs with backend dependencies only.
     await fs.outputFile(path.join(dir, 'src/widgets/out/security-dashboard.html'), '<!doctype html>');
-    execFileSync(process.execPath, ['--test', 'tests/mcp.test.mjs'], { cwd: dir, stdio: 'inherit' });
+    execFileSync(process.execPath, ['--test', '--test-force-exit', 'tests/mcp.test.mjs', 'tests/policy-runtime.test.mjs'], { cwd: dir, stdio: 'inherit' });
   });
 
   it('exercises the CloudOps Guardian scenarios through real MCP calls', async () => {
@@ -146,7 +146,7 @@ describe('Scaffolded presets compile and run', () => {
     // Server registration needs a widget resource. The template browser suite builds and
     // exercises the real widget. This CLI test runs with backend dependencies only.
     await fs.outputFile(path.join(dir, 'src/widgets/out/cloudops-dashboard.html'), '<!doctype html>');
-    execFileSync(process.execPath, ['--test', 'tests/mcp.test.mjs'], { cwd: dir, stdio: 'inherit' });
+    execFileSync(process.execPath, ['--test', '--test-force-exit', 'tests/mcp.test.mjs', 'tests/policy-runtime.test.mjs'], { cwd: dir, stdio: 'inherit' });
   });
 
   it('exercises the Brand Voice Guardian scenarios through real MCP calls', async () => {
@@ -155,7 +155,7 @@ describe('Scaffolded presets compile and run', () => {
     // Server registration needs a widget resource. The template browser suite builds and
     // exercises the real widget. This CLI test runs with backend dependencies only.
     await fs.outputFile(path.join(dir, 'src/widgets/out/brandvoice-dashboard.html'), '<!doctype html>');
-    execFileSync(process.execPath, ['--test', 'tests/mcp.test.mjs'], { cwd: dir, stdio: 'inherit' });
+    execFileSync(process.execPath, ['--test', '--test-force-exit', 'tests/mcp.test.mjs', 'tests/policy-runtime.test.mjs'], { cwd: dir, stdio: 'inherit' });
   });
 
   it('code-mode serves the Code Mode meta-tools and runs the sample script', async () => {

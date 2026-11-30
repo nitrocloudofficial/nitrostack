@@ -20,10 +20,9 @@ import {
 } from '@nitrostack/core/guardrails';
 import type { RuntimeConfig } from '../../../runtime/config.js';
 import { LocalPolicyStore } from '../../../runtime/store/local.js';
-import { RevisionConflictError, type ChangeSource, type PolicyHead, type PolicyStore, type PolicyVersionRecord } from '../../../runtime/store/types.js';
+import { RevisionConflictError, type ActivationAudit, type ChangeSource, type PolicyHead, type PolicyStore, type PolicyVersionRecord } from '../../../runtime/store/types.js';
 import { settingsSchema } from '../domain/schemas.js';
 import type { Settings } from '../domain/types.js';
-import { appendAudit } from '../state/audit.js';
 import { teamIds, teamSeeds } from '../state/seeds.js';
 import { readTeamState, updateTeamState } from '../state/team-state.js';
 import { buildMutationPolicy, MUTATION_FACTS, MUTATION_POLICY_ID, withFloor } from './mutation.policy.js';
@@ -158,16 +157,15 @@ export class PolicyService {
     const parsed = settingsSchema.parse(settings);
     compileTeamPolicy(tenantId, parsed); // validates boundary and catalog
     const previous = await this.activeSettings(tenantId);
-    const head = await this.publish(tenantId, {
+    return this.publish(tenantId, {
       policy: buildMutationPolicy(tenantId, parsed),
       settings: parsed,
       kind,
-    }, expectedRevision, by);
-    await this.audit(tenantId, by, kind === 'reset' ? 'RESET' : 'UPDATED', kind === 'reset' ? 'Team policy reset' : 'Team policy saved', {
-      previous,
-      updated: parsed,
+    }, expectedRevision, by, {
+      event: kind === 'reset' ? 'RESET' : 'UPDATED',
+      reason: kind === 'reset' ? 'Team policy reset' : 'Team policy saved',
+      details: { previous, updated: parsed },
     });
-    return head;
   }
 
   /** Changes some settings fields (e.g. `{ outboundMb: 8 }`). Without `expectedRevision` it uses the current one. */
@@ -185,18 +183,16 @@ export class PolicyService {
     if (target.settings) compileTeamPolicy(tenantId, settingsSchema.parse(target.settings));
     else this.validateStored(tenantId, target.policy);
     const previous = await this.activeSettings(tenantId);
-    const result = await this.publish(tenantId, {
+    return this.publish(tenantId, {
       policy: target.policy,
       settings: (target.settings as Settings | undefined) ?? previous,
       kind: 'rollback',
       restoredFrom: toVersion,
-    }, expectedRevision, by);
-    await this.audit(tenantId, by, 'ROLLBACK', 'Restored revision ' + toVersion, {
-      previous,
-      updated: target.settings ?? previous,
-      restoredFrom: toVersion,
+    }, expectedRevision, by, {
+      event: 'ROLLBACK',
+      reason: 'Restored revision ' + toVersion,
+      details: { previous, updated: target.settings ?? previous, restoredFrom: toVersion },
     });
-    return result;
   }
 
   /** Saves a raw policy (any rules over the fact catalog) as a draft. Floor rules are added at runtime. */
@@ -219,10 +215,9 @@ export class PolicyService {
     const record = await this.store.getVersion(tenantId, MUTATION_POLICY_ID, version);
     if (!record) throw new Error('Unknown policy version');
     this.validateStored(tenantId, record.policy);
-    const head = await this.store.activate(tenantId, MUTATION_POLICY_ID, version, expectedRevision, by);
-    this.provider.invalidate(tenantId, MUTATION_POLICY_ID);
-    await this.audit(tenantId, by, 'UPDATED', `Activated version ${version}`, { version });
-    return head;
+    return this.activate(tenantId, version, expectedRevision, by, {
+      event: 'UPDATED', reason: `Activated version ${version}`, details: { version },
+    });
   }
 
   /** Re-reads the store on the next call (webhook `invalidate`, manual refresh). */
@@ -245,7 +240,8 @@ export class PolicyService {
     tenantId: string,
     draft: { policy: Policy; settings?: Settings; kind: PolicyVersionRecord['kind']; restoredFrom?: number },
     expectedRevision: number,
-    by: ChangedBy
+    by: ChangedBy,
+    audit: ActivationAudit
   ) {
     const current = await this.store.head(tenantId, MUTATION_POLICY_ID);
     if (current && current.revision !== expectedRevision) {
@@ -260,15 +256,24 @@ export class PolicyService {
       createdBy: by.actor,
       source: by.source,
     });
-    const head = await this.store.activate(tenantId, MUTATION_POLICY_ID, record.version, expectedRevision, by);
-    this.provider.invalidate(tenantId, MUTATION_POLICY_ID);
-    return head;
+    return this.activate(tenantId, record.version, expectedRevision, by, audit);
   }
 
-  private audit(tenantId: string, by: ChangedBy, event: string, reason: string, details: unknown) {
-    return updateTeamState(tenantId, (state) => {
-      appendAudit(state, { actor: by.actor, tool: by.source === 'mcp' ? 'update_policy' : by.source, event, reason, details });
+  private async activate(
+    tenantId: string,
+    version: number,
+    expectedRevision: number,
+    by: ChangedBy,
+    audit: ActivationAudit
+  ) {
+    // Persist the previous head's event before replacing it. Hydration copies it exactly
+    // once, and the team etag protects concurrent operational writes on other replicas.
+    await updateTeamState(tenantId, (state) => {
+      if (state.revision !== expectedRevision) throw new RevisionConflictError(state.revision);
     });
+    const head = await this.store.activate(tenantId, MUTATION_POLICY_ID, version, expectedRevision, by, audit);
+    this.provider.invalidate(tenantId, MUTATION_POLICY_ID);
+    return head;
   }
 
   /** Creates version 1 for every team that has no policy yet. Imports settings from older state files. */

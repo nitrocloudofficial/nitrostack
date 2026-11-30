@@ -105,6 +105,8 @@ export interface TeamState {
   resources: import('../domain/security-simulation.js').SecurityState;
   approvals: Approval[];
   history: Activity[];
+  /** Latest activation event copied from the policy head into history. */
+  policyAuditRevision?: number;
   /** Stored policy versions, oldest first (last {@link MAX_POLICY_VERSIONS}). */
   versions: PolicyVersion[];
   /** Facts of recent requests, oldest first. Capped at {@link MAX_RECORDED_DECISIONS}. */
@@ -164,12 +166,12 @@ let queue: Promise<unknown> = Promise.resolve();
 
 async function hydrate(teamId: string): Promise<{ state: TeamState; etag: number | null }> {
   const service = policyService();
-  const [stored, active, versions, settings] = await Promise.all([
+  const active = await service.active(teamId);
+  const [stored, versions] = await Promise.all([
     service.store.readTeam(teamId),
-    service.active(teamId),
     service.versions(teamId, MAX_POLICY_VERSIONS),
-    service.activeSettings(teamId),
   ]);
+  const settings = { ...seedSettings(teamId), ...(active.record.settings as Partial<Settings>) };
   const base = stored ? (stored.state as Partial<OperationalState>) : seedTeamState(teamId);
   const state: TeamState = {
     ...seedTeamState(teamId),
@@ -190,6 +192,17 @@ async function hydrate(teamId: string): Promise<{ state: TeamState; etag: number
       ...(v.restoredFrom === undefined ? {} : { restoredFrom: v.restoredFrom }),
     })),
   };
+  const { head } = active;
+  if (head.audit && (state.policyAuditRevision ?? 0) < head.revision) {
+    state.history.push({
+      ...head.audit,
+      actor: head.updatedBy,
+      tool: head.source === 'mcp' ? 'update_policy' : head.source,
+      time: head.updatedAt,
+      version: head.revision,
+    });
+    state.policyAuditRevision = head.revision;
+  }
   return { state, etag: stored ? stored.etag : null };
 }
 

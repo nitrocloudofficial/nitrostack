@@ -58,7 +58,7 @@ const review = (id: string, ...all: Conditions): Rule => ({
  * Code-owned floor. Evaluated with every stored policy and cannot be removed by a policy
  * change from the dashboard, the API, a webhook or the database: tenant isolation, absolute
  * ceilings, the organization boundary from `seeds/teams.json` and review of production
- * deletions. Deny beats every other effect, so a stored `allow` cannot override it.
+ * deployments and deletions. Deny beats every other effect, so a stored `allow` cannot override it.
  */
 export function floorRules(teamId: string): Rule[] {
   const boundary = teamBoundary(teamId);
@@ -82,6 +82,7 @@ export function floorRules(teamId: string): Rule[] {
     );
   }
   rules.push(review('production-deletion', when('deletion', 'eq', true), when('environment', 'eq', 'production')));
+  rules.push(review('production-deployment', when('deployment', 'eq', true), when('environment', 'eq', 'production')));
   return rules;
 }
 
@@ -125,7 +126,6 @@ export function buildMutationPolicy(teamId: string, settings: Settings, version 
   }
 
   // 2. Human review ------------------------------------------------------------
-  rules.push(review('production-deployment', when('deployment', 'eq', true), when('environment', 'eq', 'production')));
   if (settings.reviewDeletion) rules.push(review('resource-deletion', when('deletion', 'eq', true)));
   rules.push(review('gpu-review', when('gpus', 'gt', settings.gpu)));
   rules.push(review('cpu-review', when('cpu', 'gt', settings.cpu)));

@@ -14,7 +14,7 @@
 
 import type { Activity, TeamState } from './team-state.js';
 
-export type AuditEntry = Omit<Activity, 'time' | 'version'>;
+export type AuditEntry = Omit<Activity, 'time' | 'version'> & { version?: number };
 
 /**
  * Appends an event to the team's audit log, stamped with the current time and policy

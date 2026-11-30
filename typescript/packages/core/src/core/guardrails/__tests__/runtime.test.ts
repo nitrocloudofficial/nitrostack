@@ -99,6 +99,21 @@ describe('CachedPolicyProvider', () => {
     expect((await cache.getActive('t1', 'p')).version).toBe(2);
   });
 
+  it('keeps the last valid policy when an invalidated missing read finishes late', async () => {
+    let finishMissing!: (value: null) => void;
+    const source = { load: jest.fn<PolicySource['load']>()
+      .mockImplementationOnce(() => new Promise(resolve => { finishMissing = resolve; }))
+      .mockResolvedValueOnce(policy(2))
+      .mockRejectedValue(new Error('offline')) };
+    const cache = new CachedPolicyProvider(source, { ttlMs: 0 });
+    const obsolete = cache.getActive('t1', 'p');
+    cache.invalidate('t1', 'p');
+    expect((await cache.getActive('t1', 'p')).version).toBe(2);
+    finishMissing(null);
+    await expect(obsolete).rejects.toThrow('Policy unavailable');
+    expect((await cache.getActive('t1', 'p')).version).toBe(2);
+  });
+
   it('returns frozen copies', async () => {
     const cache = new CachedPolicyProvider({ load: async () => policy(1) });
     const p = await cache.getActive('t1', 'p');

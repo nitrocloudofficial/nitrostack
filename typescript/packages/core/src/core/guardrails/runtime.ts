@@ -133,7 +133,7 @@ export class CachedPolicyProvider implements PolicyProvider {
       throw new Error('Policy unavailable');
     }
     if (!loaded) {
-      this.entries.delete(key);
+      if ((this.generations.get(key) ?? 0) === generation) this.entries.delete(key);
       throw new Error('Policy unavailable');
     }
     const now = this.now();
