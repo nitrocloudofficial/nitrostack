@@ -31,6 +31,7 @@ import { extractTraceContext } from './features/trace-context.js';
 import { buildExtensionsMap } from './features/extensions.js';
 import { mapToJsonRpcError } from './features/errors.js';
 import { isInputRequired } from './features/mrtr.js';
+import { outputSchemaContent } from './features/tool-result.js';
 import { isMcpAppMode, isOpenAiMode } from '../app-mode.js';
 import { acceptsEventStream, logAcceptDebug, SDK_POST_ACCEPT } from '../transports/accept.js';
 import type { Tool } from '../tool.js';
@@ -730,6 +731,12 @@ export class ModernProtocolAdapter implements ProtocolAdapter {
               },
             ],
           };
+
+      // A declared outputSchema requires structuredContent. A component overrides it below.
+      const schemaContent = outputSchemaContent(tool, result);
+      if (schemaContent !== undefined) {
+        response.structuredContent = schemaContent;
+      }
 
       if (tool.hasComponent()) {
         const component = tool.getComponent()!;

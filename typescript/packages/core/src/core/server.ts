@@ -59,6 +59,7 @@ import {
 import type { ProtocolRegistry } from './protocol/adapter.js';
 import type { ModernProtocolAdapter } from './protocol/modern-v2.adapter.js';
 import { isInputRequired } from './protocol/features/mrtr.js';
+import { outputSchemaContent } from './protocol/features/tool-result.js';
 import type { SessionContext } from './transports/streamable-http.js';
 import { extractBearerToken } from '../auth/token-validation.js';
 import { SessionVisibilityStore } from './transforms/visibility/session-store.js';
@@ -1354,6 +1355,12 @@ export class NitroStackServer {
               ],
             };
 
+        // A declared outputSchema requires structuredContent. A component overrides it below.
+        const schemaContent = outputSchemaContent(tool, result);
+        if (schemaContent !== undefined) {
+          response.structuredContent = schemaContent;
+        }
+
         // Add structuredContent and _meta if component is attached
         if (tool.hasComponent()) {
           const component = tool.getComponent()!;
@@ -2008,6 +2015,11 @@ export class NitroStackServer {
           },
         ],
       };
+
+      const schemaContent = outputSchemaContent(tool, result);
+      if (schemaContent !== undefined) {
+        response.structuredContent = schemaContent;
+      }
 
       if (tool.hasComponent()) {
         const component = tool.getComponent()!;
