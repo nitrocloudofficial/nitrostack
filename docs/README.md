@@ -100,6 +100,7 @@ docs/
 │   ├── dual-transport.md
 │   ├── streamable-http-and-legacy-sse.md
 │   ├── verify-transport.md
+│   ├── async-media-jobs.md
 │   ├── widget-content-security-policy.md
 │   └── widget-sdk-migration.md
 │
@@ -112,6 +113,9 @@ docs/
     ├── middleware.md
     └── pipes.md
 ```
+
+For a runnable example of job submission, polling, and read/create OAuth scopes,
+see [Async media jobs with OAuth scope guards](guides/async-media-jobs.md).
 
 ### Legacy Aliases
 

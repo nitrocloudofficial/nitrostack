@@ -1,0 +1,22 @@
+{
+  "name": "nitrostack-async-media-jobs-example",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "node --env-file=.env dist/index.js",
+    "test": "npm run build && node --test --test-force-exit test/*.test.mjs"
+  },
+  "dependencies": {
+    "@nitrostack/core": "file:../../packages/core"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -6,6 +6,11 @@ NitroStack provides a first-class implementation of MCP Tasks, handling the comp
 
 ## Overview
 
+If your client does not support native MCP Tasks, or you are integrating a provider
+that returns its own job IDs, see [Async media jobs with OAuth scope guards](../../guides/async-media-jobs.md).
+That guide uses ordinary tool calls (`generationId` and `query_tasks`) rather than
+the protocol-level task lifecycle described here.
+
 A standard MCP tool call is synchronous: the client waits for the server to finish and send back a response. If the operation is slow, the transport (like SSE or STDIO) might time out, or the user interface might freeze.
 
 **MCP Tasks solve this by:**

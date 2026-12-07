@@ -705,6 +705,7 @@ OAuthModule.forRoot({ resourceUri, authorizationServers, scopesSupported });
 
 ## Learn More
 
+- [Async Media Jobs with Read/Create Scope Guards](../../guides/async-media-jobs.md)
 - [OAuth 2.1 Template](../../templates/typescript-oauth/)
 - [Complete Setup Guide](../../templates/typescript-oauth/OAUTH_SETUP.md)
 - [Multi-Auth Patterns](./09-authentication-overview.md#multi-auth-patterns)
