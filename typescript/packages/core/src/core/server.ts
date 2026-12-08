@@ -1218,9 +1218,11 @@ export class NitroStackServer {
     });
 
     // Call tool
-    mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
+    mcp.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const { name, arguments: args } = request.params;
       const requestParams = request.params as Record<string, unknown>;
+      const taskParam = requestParams['task'] as TaskParams | undefined;
+      const isTaskAugmented = taskParam !== undefined;
 
       // Extract _meta from request params (MCP spec) and from arguments
       // (legacy Studio clients); params._meta takes precedence.
@@ -1247,6 +1249,7 @@ export class NitroStackServer {
         toolName: name,
         extra: {
           sessionId: sessionId(),
+          ...(!isTaskAugmented && extra?.signal ? { abortSignal: extra.signal } : {}),
         },
       });
 
@@ -1259,12 +1262,10 @@ export class NitroStackServer {
       }
 
       // ----------------------------------------------------------------
-      // MCP Tasks: detect task-augmented requests
+      // MCP Tasks: enforce tool-level task support negotiation
       // The client sends `task: { ttl?: number }` in params to request
       // async task execution.
       // ----------------------------------------------------------------
-      const taskParam = requestParams['task'] as TaskParams | undefined;
-      const isTaskAugmented = taskParam !== undefined;
 
       // Enforce tool-level task support negotiation
       if (isTaskAugmented && tool.taskSupport === 'forbidden') {
