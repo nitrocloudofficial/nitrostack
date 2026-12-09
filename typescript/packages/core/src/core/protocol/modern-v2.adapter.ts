@@ -334,6 +334,7 @@ export class ModernProtocolAdapter implements ProtocolAdapter {
     requestState?: JsonValue;
     inputResponses?: Record<string, JsonValue>;
     trace?: ExecutionContext['trace'];
+    abortSignal?: AbortSignal;
   }): ExecutionContext {
     return this.registry.createExecutionContext({
       toolName: input.toolName,
@@ -347,6 +348,7 @@ export class ModernProtocolAdapter implements ProtocolAdapter {
         inputResponses: input.inputResponses,
         trace: input.trace,
         auth: input.authInfo ? this.mapAuthInfo(input.authInfo) : undefined,
+        ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
       },
     });
   }
@@ -953,6 +955,9 @@ export class ModernProtocolAdapter implements ProtocolAdapter {
       this.bindIssuedSubject(sessionId, authInfo);
     }
 
+    const isTaskAugmented = ctx?.task !== undefined || mcpReq?.params?.task !== undefined;
+    const abortSignal = !isTaskAugmented ? (mcpReq?.signal as AbortSignal | undefined) : undefined;
+
     return this.executionContextFromRequest({
       toolName: opts.toolName,
       metadata,
@@ -964,6 +969,7 @@ export class ModernProtocolAdapter implements ProtocolAdapter {
       requestState,
       inputResponses,
       trace,
+      abortSignal,
     });
   }
 

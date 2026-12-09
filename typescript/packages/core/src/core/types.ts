@@ -385,10 +385,12 @@ export interface ExecutionContext {
   sessionId?: string;
 
   /**
-   * Aborted when the calling sandbox script times out or the worker is torn down.
+   * Aborted when the client cancels an in-flight request (`notifications/cancelled`),
+   * or when a calling code-mode sandbox script times out or the worker is torn down.
    * The tool runner checks this before entering the handler and between pipeline
    * stages. A handler that has already started must observe the signal itself;
    * the runner cannot roll back a side effect that has already been committed.
+   * Task-augmented calls use `context.task.abortSignal` instead.
    */
   abortSignal?: AbortSignal;
 
