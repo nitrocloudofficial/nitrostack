@@ -271,6 +271,47 @@ services:
   instance_size_slug: basic-xxs
 ```
 
+## Floo
+
+Floo runs production web apps with your agent: hosting, managed Postgres, auth, scheduled jobs, and storage, all managed through Floo's MCP server and API. Instead of provisioning infrastructure yourself, you connect your agent to Floo and it creates, deploys, and operates the app for you.
+
+**1. Connect your agent to Floo**
+
+Add Floo's remote MCP server to your agent's MCP configuration, using your Floo API key as a bearer token:
+
+```json
+{
+  "mcpServers": {
+    "floo": {
+      "url": "https://api.getfloo.com/mcp",
+      "headers": {
+        "Authorization": "Bearer $FLOO_KEY"
+      }
+    }
+  }
+}
+```
+
+**2. Create and deploy the app**
+
+Ask your agent to create a Floo app from this repository and deploy it with the same build and run settings used in the other platform examples above:
+
+| Setting | Value |
+|---------|-------|
+| Build command | `npm run build` |
+| Run command | `node dist/index.js` |
+| Port | `3000` |
+
+**3. Configure the environment**
+
+Set the environment variables and secrets your server needs (for example `NODE_ENV=production`) on the Floo app, and use a managed Postgres database from Floo if your server needs one instead of running your own.
+
+**4. Connect clients**
+
+Floo assigns the app an HTTPS URL and handles TLS for it. Point MCP clients at that URL, and use Floo for the app's logs when you need to check on the deployment.
+
+Floo offers a 7-day free trial.
+
 ## Heroku
 
 ```bash
@@ -293,6 +334,7 @@ heroku ps:scale web=1
 | Google Cloud Run | Serverless containers | $$ | Automatic |
 | GKE/AKS | Large scale | $$$ | Manual |
 | DigitalOcean | Simplicity | $$ | Manual |
+| Floo | Agent-managed deploy | $$ | Automatic |
 | Heroku | Quick deploy | $$ | Easy |
 
 ## Environment Configuration
