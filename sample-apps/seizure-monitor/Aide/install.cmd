@@ -1,17 +1,19 @@
 @echo off
-setlocal enabledelayedexpansion
+setlocal disabledelayedexpansion
 
 REM Claude Code Windows CMD Bootstrap Script
 REM Installs Claude Code for environments where PowerShell is not available
 
-REM Parse command line argument
+REM Parse command line argument with delayed expansion disabled so '!' is preserved
 set "TARGET=%~1"
-if "!TARGET!"=="" set "TARGET=latest"
+if not defined TARGET set "TARGET=latest"
+
+setlocal enabledelayedexpansion
 
 REM Validate target parameter
 if /i "!TARGET!"=="stable" goto :target_valid
 if /i "!TARGET!"=="latest" goto :target_valid
-echo !TARGET! | findstr /r "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" >nul
+call :is_valid_version TARGET
 if !ERRORLEVEL! equ 0 goto :target_valid
 
 echo Usage: %0 [stable^|latest^|VERSION] >&2
@@ -182,14 +184,14 @@ for /f "usebackq tokens=*" %%i in ("!MANIFEST_PATH!") do (
     set "LINE=%%i"
     
     REM Check if this line contains our platform
-    echo !LINE! | findstr /c:"\"%PLATFORM_NAME%\":" >nul
+    call :line_contains_platform
     if !ERRORLEVEL! equ 0 (
         set "IN_PLATFORM_SECTION=1"
     )
     
     REM If we're in the platform section, look for checksum
     if defined IN_PLATFORM_SECTION (
-        echo !LINE! | findstr /c:"\"checksum\":" >nul
+        call :line_contains_checksum
         if !ERRORLEVEL! equ 0 (
             REM Extract checksum value
             for /f "tokens=2 delims=:" %%j in ("!LINE!") do (
@@ -211,13 +213,42 @@ for /f "usebackq tokens=*" %%i in ("!MANIFEST_PATH!") do (
         )
         
         REM Check if we've left the platform section (closing brace)
-        echo !LINE! | findstr /c:"}" >nul
+        call :line_contains_close_brace
         if !ERRORLEVEL! equ 0 set "IN_PLATFORM_SECTION="
     )
 )
 
 if "!EXPECTED_CHECKSUM!"=="" exit /b 1
 exit /b 0
+
+:is_valid_version
+REM Safely validate semver string in variable named by %1 without pipe command injection
+setlocal disabledelayedexpansion
+set "VAR_NAME=%~1"
+cmd /d /v:on /c echo(!%VAR_NAME%!|findstr /r /c:"^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" /c:"^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-[0-9a-zA-Z.-][0-9a-zA-Z.-]*$" >nul
+set "MATCH_RESULT=%ERRORLEVEL%"
+endlocal & exit /b %MATCH_RESULT%
+
+:line_contains_platform
+REM Safely check LINE for the platform JSON key without pipe command injection
+setlocal disabledelayedexpansion
+cmd /d /v:on /c echo(!LINE!|findstr /c:"\"%PLATFORM_NAME%\":" >nul
+set "MATCH_RESULT=%ERRORLEVEL%"
+endlocal & exit /b %MATCH_RESULT%
+
+:line_contains_checksum
+REM Safely check LINE for the checksum JSON key without pipe command injection
+setlocal disabledelayedexpansion
+cmd /d /v:on /c echo(!LINE!|findstr /c:"\"checksum\":" >nul
+set "MATCH_RESULT=%ERRORLEVEL%"
+endlocal & exit /b %MATCH_RESULT%
+
+:line_contains_close_brace
+REM Safely check LINE for a closing brace without pipe command injection
+setlocal disabledelayedexpansion
+cmd /d /v:on /c echo(!LINE!|findstr /c:"}" >nul
+set "MATCH_RESULT=%ERRORLEVEL%"
+endlocal & exit /b %MATCH_RESULT%
 
 :check_length
 REM Check if string length equals expected length
