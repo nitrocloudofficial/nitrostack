@@ -176,6 +176,30 @@ describe('Transports', () => {
             expect(mockPost).toHaveBeenCalledWith('/mcp/message', expect.any(Function));
         });
 
+        it('should return canonical repository URL in root info JSON', () => {
+            new HttpServerTransport({ basePath: '/mcp' });
+            const infoRouteCall = mockGet.mock.calls.find((call) => call[0] === '/mcp');
+            expect(infoRouteCall).toBeDefined();
+
+            const handler = infoRouteCall![1] as (req: any, res: any) => void;
+            const json = jest.fn();
+            handler({}, { json });
+
+            expect(json).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    name: 'NitroStack MCP Server',
+                    transport: 'HTTP',
+                    status: 'running',
+                    endpoints: {
+                        sse: '/mcp/sse',
+                        message: '/mcp/message',
+                        health: '/mcp/health',
+                    },
+                    docs: 'https://github.com/nitrocloudofficial/nitrostack',
+                })
+            );
+        });
+
         it('should setup OAuth routes if configured', () => {
             new HttpServerTransport({
                 oauth: {

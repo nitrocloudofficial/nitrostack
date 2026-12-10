@@ -29,6 +29,7 @@ describe('HttpServerTransport', () => {
         expect(res.status).toBe(200);
         const data = await res.json() as any;
         expect(data.transport).toBe('HTTP');
+        expect(data.docs).toBe('https://github.com/nitrocloudofficial/nitrostack');
     });
 
     it('should handle SSE connection', async () => {
