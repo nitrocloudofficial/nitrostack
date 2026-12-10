@@ -58,8 +58,8 @@ export class PromptNotFoundError extends McpError {
  * Rate limit error
  */
 export class RateLimitError extends McpError {
-  constructor(message: string = 'Rate limit exceeded') {
-    super(message, 'RATE_LIMIT_EXCEEDED', 429);
+  constructor(message: string = 'Rate limit exceeded', details?: unknown) {
+    super(message, 'RATE_LIMIT_EXCEEDED', 429, details);
     this.name = 'RateLimitError';
   }
 }

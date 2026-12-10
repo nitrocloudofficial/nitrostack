@@ -202,8 +202,19 @@ export type { InjectableOptions } from './di/injectable.decorator.js';
 // ========== V3 Utility Decorators ==========
 export { Cache, clearCache, getCacheMetadata } from './decorators/cache.decorator.js';
 export type { CacheOptions, CacheStorage } from './decorators/cache.decorator.js';
-export { RateLimit, resetRateLimit, getRateLimitMetadata } from './decorators/rate-limit.decorator.js';
-export type { RateLimitOptions, RateLimitStorage } from './decorators/rate-limit.decorator.js';
+export {
+  RateLimit,
+  InMemoryRateLimitStorage,
+  resetRateLimit,
+  resetMethodRateLimit,
+  getRateLimitMetadata,
+} from './decorators/rate-limit.decorator.js';
+export type {
+  RateLimitOptions,
+  RateLimitResult,
+  RateLimitStorage,
+  RateLimitStorageErrorPolicy,
+} from './decorators/rate-limit.decorator.js';
 export {
   HealthCheck,
   registerHealthCheck,
