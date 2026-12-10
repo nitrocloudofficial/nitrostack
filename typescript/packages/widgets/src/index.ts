@@ -8,6 +8,13 @@
 // Widget SDK - Clean abstraction layer
 export { WidgetSDK, getWidgetSDK } from './sdk.js';
 export { WidgetLayout, type WidgetLayoutProps } from './runtime/WidgetLayout.js';
+export {
+    normalizeOrigin,
+    isIncomingOriginAllowed,
+    resolvePostMessageTargetOrigin,
+    type OriginPolicy,
+    type ResolveTargetOriginOptions,
+} from './runtime/post-message-origin.js';
 
 // Legacy exports (backward compatibility)
 export { withToolData, type ToolOutputWrapper } from './withToolData.js';

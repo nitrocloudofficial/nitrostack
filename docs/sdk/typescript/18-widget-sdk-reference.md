@@ -687,19 +687,32 @@ interface McpAppAPI {
 
 ### WidgetLayout
 
-Wrapper component that provides consistent layout and theme integration.
+Wrapper component that sets up the widget RPC runtime, `window.openai` / `__MCP_APP_CONTEXT__` bridge, and automatic height reporting.
 
 **Props:**
 ```typescript
 interface WidgetLayoutProps {
   children: React.ReactNode;
-  className?: string;
-  style?: React.CSSProperties;
+  /** Optional callback invoked once window.openai is initialized */
+  onReady?: () => void;
+  /**
+   * Optional explicit targetOrigin for window.parent.postMessage().
+   * When set to a concrete http(s) origin (e.g. 'https://app.example.com'),
+   * both outbound postMessage calls and inbound message listeners are pinned
+   * to that origin.
+   */
+  targetOrigin?: string;
+  /**
+   * Optional allowlist of trusted parent origins.
+   * When configured, inbound messages from non-listed origins are ignored
+   * and outbound postMessage calls will never fall back to '*'.
+   */
+  allowedOrigins?: readonly string[];
 }
 ```
 
 **Example:**
-```typescript
+```tsx
 import { WidgetLayout } from '@nitrostack/widgets';
 
 export default function MyWidget() {
@@ -710,6 +723,77 @@ export default function MyWidget() {
     </WidgetLayout>
   );
 }
+```
+
+#### Security & `postMessage` Threat Model
+
+Iframe widgets communicate with their host application via `window.parent.postMessage(...)` (`NITRO_WIDGET_RPC` and `NITRO_WIDGET_RESIZE`).
+
+- **Threat model:** Using a wildcard `targetOrigin` (`'*'`) allows any parent page framing the widget to observe outbound RPC arguments (`callTool`, `setWidgetState`, `sendFollowUpMessage`, etc.) and, without origin validation on the widget side, allows an untrusted frame to spoof `NITRO_INJECT_OPENAI` or `NITRO_WIDGET_RPC_RESPONSE` payloads. Conversely, hardcoding a single origin would break dynamic third-party embeds such as ChatGPT or MCP Apps hosts whose parent origin is unknown at build time.
+- **Automatic narrowing (zero-config, backwards compatible):** By default (`<WidgetLayout>{children}</WidgetLayout>`), `WidgetLayout` narrows `targetOrigin` automatically using:
+  1. The verified `event.origin` from an accepted host message.
+  2. `window.location.ancestorOrigins[0]` (where supported by the browser).
+  3. The origin parsed from `document.referrer` (guarded against internal same-origin iframe navigation under a cross-origin parent).
+  4. `'*'` only as a last-resort fallback when no concrete parent origin is available (e.g., sandboxed `srcdoc` frames or `Referrer-Policy: no-referrer` before host injection).
+- **Strict pinning for known hosts (opt-in, no breaking change):** Pass `targetOrigin` for a single known host or `allowedOrigins` for a fixed set of trusted host origins. When configured, inbound messages from non-matching origins are ignored and outbound `postMessage` calls fail closed instead of falling back to `'*'`:
+
+```tsx
+// Single known host origin
+<WidgetLayout targetOrigin="https://app.example.com">
+  {children}
+</WidgetLayout>
+
+// Multi-environment allowlist
+<WidgetLayout
+  allowedOrigins={[
+    'https://chatgpt.com',
+    'https://app.example.com',
+    'http://localhost:3000',
+  ]}
+>
+  {children}
+</WidgetLayout>
+```
+
+#### Recommended Host-Side `message` Listener Pattern
+
+Host pages embedding a NitroStack widget `<iframe>` should always validate both `event.origin` and `event.source`, and respond using the verified `event.origin` rather than `'*'`:
+
+```typescript
+const ALLOWED_WIDGET_ORIGINS = new Set(['https://widgets.example.com']);
+
+window.addEventListener('message', async (event: MessageEvent) => {
+  // Always verify both the sender origin and source iframe window
+  if (!ALLOWED_WIDGET_ORIGINS.has(event.origin)) return;
+  if (event.source !== iframe.contentWindow) return;
+
+  const message = event.data;
+  if (!message || typeof message !== 'object') return;
+
+  if (message.type === 'NITRO_WIDGET_RESIZE' && typeof message.height === 'number') {
+    iframe.style.height = `${message.height}px`;
+    return;
+  }
+
+  if (message.type === 'NITRO_WIDGET_RPC') {
+    try {
+      const result = await dispatchRpc(message.method, message.args);
+      iframe.contentWindow?.postMessage(
+        { type: 'NITRO_WIDGET_RPC_RESPONSE', id: message.id, result },
+        event.origin,
+      );
+    } catch (err) {
+      iframe.contentWindow?.postMessage(
+        {
+          type: 'NITRO_WIDGET_RPC_RESPONSE',
+          id: message.id,
+          error: err instanceof Error ? err.message : String(err),
+        },
+        event.origin,
+      );
+    }
+  }
+});
 ```
 
 ## Legacy API

@@ -42,6 +42,80 @@ export default function ProductCard() {
 }
 ```
 
+## Security & `postMessage` Origins
+
+`WidgetLayout` bridges widget RPC calls (`NITRO_WIDGET_RPC`) and resize events (`NITRO_WIDGET_RESIZE`) to `window.parent` via `postMessage`.
+
+### Automatic Origin Narrowing & Backwards Compatibility
+
+When neither `targetOrigin` nor `allowedOrigins` is specified (e.g., for dynamic embeds such as ChatGPT or MCP Apps where the parent origin is not known at build time), `WidgetLayout` automatically narrows the outbound `targetOrigin` in priority order:
+
+1. Verified `event.origin` observed from an accepted parent host message (`NITRO_INJECT_OPENAI`, `NITRO_WIDGET_RPC_RESPONSE`, or `TOOL_OUTPUT`).
+2. `window.location.ancestorOrigins[0]` (when exposed by the browser).
+3. The origin parsed from `document.referrer` (unless it reflects an internal same-origin navigation under a cross-origin parent).
+4. `'*'` fallback only when no concrete parent origin can be inferred.
+
+### Hardening Known Host Deployments (Widget Side)
+
+When your widget is embedded in known host origin(s), pass `targetOrigin` or `allowedOrigins` on `<WidgetLayout>` to enforce strict inbound and outbound origin checks (fail-closed; never falls back to `'*'`):
+
+```tsx
+import { WidgetLayout } from '@nitrostack/widgets';
+
+// Single known host
+<WidgetLayout targetOrigin="https://app.example.com">
+  {children}
+</WidgetLayout>
+
+// Multiple trusted hosts (e.g. production + local preview)
+<WidgetLayout allowedOrigins={['https://app.example.com', 'http://localhost:3000']}>
+  {children}
+</WidgetLayout>
+```
+
+### Recommended Host-Side `message` Listener Pattern
+
+Host applications embedding NitroStack widgets in an `<iframe>` **must** validate both `event.origin` and `event.source` before handling widget RPC calls, and reply using the verified `event.origin` rather than `'*'`:
+
+```ts
+const TRUSTED_WIDGET_ORIGINS = new Set(['https://widgets.example.com']);
+
+window.addEventListener('message', async (event: MessageEvent) => {
+  // 1. Verify the message came from a trusted widget origin
+  if (!TRUSTED_WIDGET_ORIGINS.has(event.origin)) return;
+
+  // 2. Verify the message came from the expected widget iframe
+  if (event.source !== widgetIframe.contentWindow) return;
+
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+
+  if (msg.type === 'NITRO_WIDGET_RESIZE' && typeof msg.height === 'number') {
+    widgetIframe.style.height = `${msg.height}px`;
+    return;
+  }
+
+  if (msg.type === 'NITRO_WIDGET_RPC') {
+    try {
+      const result = await handleWidgetRpc(msg.method, msg.args);
+      widgetIframe.contentWindow?.postMessage(
+        { type: 'NITRO_WIDGET_RPC_RESPONSE', id: msg.id, result },
+        event.origin,
+      );
+    } catch (error) {
+      widgetIframe.contentWindow?.postMessage(
+        {
+          type: 'NITRO_WIDGET_RPC_RESPONSE',
+          id: msg.id,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        event.origin,
+      );
+    }
+  }
+});
+```
+
 ## NitroStudio
 
 NitroStudio is the fastest way to test widget output and interaction behavior in

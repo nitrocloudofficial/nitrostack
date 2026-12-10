@@ -44,24 +44,32 @@ describe('WidgetLayout runtime bridge', () => {
     .filter(message => message?.type === 'NITRO_WIDGET_RPC');
 
   // Answer every outstanding RPC so the widget-side promises settle.
-  const answerAllRpc = async () => {
+  const answerAllRpc = async (origin: string = '') => {
     await act(async () => {
       rpcCalls().forEach(({ id }) => {
         window.dispatchEvent(new MessageEvent('message', {
+          origin,
           data: { type: 'NITRO_WIDGET_RPC_RESPONSE', id, result: null },
         }));
       });
     });
   };
 
-  const mount = async (onReady?: () => void) => {
+  const mount = async (
+    props: {
+      onReady?: () => void;
+      targetOrigin?: string;
+      allowedOrigins?: readonly string[];
+    } = {},
+  ) => {
     const { WidgetLayout } = await import('../WidgetLayout.js');
-    return render(<WidgetLayout onReady={onReady}>content</WidgetLayout>);
+    return render(<WidgetLayout {...props}>content</WidgetLayout>);
   };
 
-  const inject = async () => {
+  const inject = async (origin: string = '') => {
     await act(async () => {
       window.dispatchEvent(new MessageEvent('message', {
+        origin,
         data: { type: 'NITRO_INJECT_OPENAI', data: INJECT_PAYLOAD },
       }));
     });
@@ -105,7 +113,7 @@ describe('WidgetLayout runtime bridge', () => {
       window.addEventListener('openai:ready', readySpy);
       window.addEventListener('mcp:ready', mcpReadySpy);
 
-      await mount(onReady);
+      await mount({ onReady });
       await inject();
 
       expect(readySpy).toHaveBeenCalledTimes(1);
@@ -160,6 +168,159 @@ describe('WidgetLayout runtime bridge', () => {
 
       await answerAllRpc();
       await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined]);
+    });
+  });
+
+  describe('postMessage targetOrigin and origin validation', () => {
+    let originalReferrerDescriptor: PropertyDescriptor | undefined;
+
+    beforeEach(() => {
+      originalReferrerDescriptor = Object.getOwnPropertyDescriptor(document, 'referrer');
+    });
+
+    afterEach(() => {
+      if (originalReferrerDescriptor) {
+        Object.defineProperty(document, 'referrer', originalReferrerDescriptor);
+      } else {
+        Object.defineProperty(document, 'referrer', { configurable: true, value: '' });
+      }
+    });
+
+    it('falls back to "*" when no targetOrigin, allowedOrigins, referrer, or event.origin exist', async () => {
+      Object.defineProperty(document, 'referrer', { configurable: true, value: '' });
+      await mount();
+      await inject('');
+
+      const pending = (window as any).openai.sendFollowUpMessage('Hello');
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'NITRO_WIDGET_RPC', method: 'sendFollowUpMessage' }),
+        '*',
+      );
+
+      await answerAllRpc('');
+      await expect(pending).resolves.toBeUndefined();
+    });
+
+    it('automatically narrows postMessage targetOrigin to the verified parent event.origin', async () => {
+      Object.defineProperty(document, 'referrer', { configurable: true, value: '' });
+      await mount();
+      await inject('https://chatgpt.com');
+
+      const pending = (window as any).openai.sendFollowUpMessage('Scoped message');
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'NITRO_WIDGET_RPC', method: 'sendFollowUpMessage' }),
+        'https://chatgpt.com',
+      );
+
+      await answerAllRpc('https://chatgpt.com');
+      await expect(pending).resolves.toBeUndefined();
+    });
+
+    it('uses document.referrer origin for outbound postMessage when available', async () => {
+      Object.defineProperty(document, 'referrer', {
+        configurable: true,
+        value: 'https://host.example.com/workspace/42',
+      });
+
+      let resizeCallback: ((entries: Array<{ contentRect: { height: number } }>) => void) | undefined;
+      (globalThis as any).ResizeObserver = class {
+        constructor(cb: (entries: Array<{ contentRect: { height: number } }>) => void) {
+          resizeCallback = cb;
+        }
+        observe() { }
+        unobserve() { }
+        disconnect() { }
+      };
+
+      await mount();
+      resizeCallback?.([{ contentRect: { height: 240 } }]);
+
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: 'NITRO_WIDGET_RESIZE', height: 256 },
+        'https://host.example.com',
+      );
+    });
+
+    it('enforces explicit targetOrigin for both outbound postMessage and inbound messages', async () => {
+      await mount({ targetOrigin: 'https://trusted.example.com/' });
+
+      // Untrusted origin is ignored
+      await inject('https://evil.example.com');
+      expect((window as any).openai).toBeUndefined();
+
+      // Trusted origin succeeds and pins outbound targetOrigin
+      await inject('https://trusted.example.com');
+      expect((window as any).openai).toBeDefined();
+
+      const pending = (window as any).openai.sendFollowUpMessage('Secure');
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'NITRO_WIDGET_RPC', method: 'sendFollowUpMessage' }),
+        'https://trusted.example.com',
+      );
+
+      await answerAllRpc('https://trusted.example.com');
+      await expect(pending).resolves.toBeUndefined();
+    });
+
+    it('enforces allowedOrigins allowlist and never falls back to "*"', async () => {
+      Object.defineProperty(document, 'referrer', {
+        configurable: true,
+        value: 'https://evil.example.com/',
+      });
+
+      let resizeCallback: ((entries: Array<{ contentRect: { height: number } }>) => void) | undefined;
+      (globalThis as any).ResizeObserver = class {
+        constructor(cb: (entries: Array<{ contentRect: { height: number } }>) => void) {
+          resizeCallback = cb;
+        }
+        observe() { }
+        unobserve() { }
+        disconnect() { }
+      };
+
+      await mount({
+        allowedOrigins: ['https://chatgpt.com', 'https://studio.nitrostack.ai'],
+      });
+
+      // Untrusted referrer + multiple allowed origins -> resize message is not broadcast to '*'
+      resizeCallback?.([{ contentRect: { height: 200 } }]);
+      expect(postMessage).not.toHaveBeenCalled();
+
+      // Untrusted inbound injection is ignored
+      await inject('https://evil.example.com');
+      expect((window as any).openai).toBeUndefined();
+
+      // Allowlisted host injection succeeds and locks outbound messages to that host
+      await inject('https://studio.nitrostack.ai');
+      expect((window as any).openai).toBeDefined();
+
+      resizeCallback?.([{ contentRect: { height: 200 } }]);
+      expect(postMessage).toHaveBeenCalledWith(
+        { type: 'NITRO_WIDGET_RESIZE', height: 216 },
+        'https://studio.nitrostack.ai',
+      );
+
+      const pending = (window as any).openai.callTool('search', { q: 'mcp' });
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'NITRO_WIDGET_RPC', method: 'callTool' }),
+        'https://studio.nitrostack.ai',
+      );
+
+      await answerAllRpc('https://studio.nitrostack.ai');
+      await expect(pending).resolves.toBeNull();
+    });
+
+    it('ignores messages whose event.source is a frame other than window.parent', async () => {
+      await mount();
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', {
+          origin: 'https://chatgpt.com',
+          source: {} as Window,
+          data: { type: 'NITRO_INJECT_OPENAI', data: INJECT_PAYLOAD },
+        }));
+      });
+
+      expect((window as any).openai).toBeUndefined();
     });
   });
 });
