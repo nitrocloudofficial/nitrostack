@@ -18,7 +18,8 @@ const mockApp = {
     delete: mockDelete,
 };
 const mockExpress = jest.fn(() => mockApp);
-(mockExpress as any).json = jest.fn();
+const mockJsonMiddleware = jest.fn();
+(mockExpress as any).json = jest.fn(() => mockJsonMiddleware);
 
 jest.unstable_mockModule('express', () => ({
     default: mockExpress,
@@ -161,6 +162,242 @@ describe('Transports', () => {
 
             transport.on('/custom-route', handler as any);
             expect(mockGet).toHaveBeenCalledWith('/custom-route', handler);
+        });
+
+        describe('CORS on vs off (Origin validation path)', () => {
+            type ExpressMiddleware = (req: any, res: any, next: () => void) => void;
+
+            const createMockReq = (method: string, headers: Record<string, string> = {}) => {
+                const normalized = Object.fromEntries(
+                    Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])
+                );
+                return {
+                    method,
+                    headers: normalized,
+                    get: jest.fn((name: string) => normalized[name.toLowerCase()]),
+                };
+            };
+
+            const createMockRes = () => {
+                const headers: Record<string, string> = {};
+                const res: any = {
+                    headers,
+                    statusCode: undefined as number | undefined,
+                    jsonBody: undefined as unknown,
+                    ended: false,
+                    sentStatus: undefined as number | undefined,
+                    setHeader: jest.fn((name: string, value: string) => {
+                        headers[name] = value;
+                        return res;
+                    }),
+                    status: jest.fn((code: number) => {
+                        res.statusCode = code;
+                        return res;
+                    }),
+                    json: jest.fn((body: unknown) => {
+                        res.jsonBody = body;
+                        return res;
+                    }),
+                    end: jest.fn(() => {
+                        res.ended = true;
+                        return res;
+                    }),
+                    sendStatus: jest.fn((code: number) => {
+                        res.sentStatus = code;
+                        return res;
+                    }),
+                };
+                return res;
+            };
+
+            const getCustomMiddlewares = (): ExpressMiddleware[] =>
+                mockUse.mock.calls
+                    .map((call) => call[0])
+                    .filter((fn): fn is ExpressMiddleware => typeof fn === 'function' && fn !== mockJsonMiddleware);
+
+            const runMiddlewares = (middlewares: ExpressMiddleware[], req: any, res: any): boolean => {
+                let index = 0;
+                let completed = false;
+                const next = () => {
+                    if (index < middlewares.length) {
+                        const mw = middlewares[index++];
+                        mw(req, res, next);
+                    } else {
+                        completed = true;
+                    }
+                };
+                next();
+                return completed;
+            };
+
+            it('registers CORS middleware before JSON parser and answers OPTIONS preflight with 200 and headers when enableCors is true', async () => {
+                const transport = new StreamableHttpTransport({ enableCors: true, endpoint: '/mcp' });
+                const middlewares = getCustomMiddlewares();
+
+                expect(middlewares).toHaveLength(1);
+                expect(mockUse.mock.calls[0][0]).toBe(middlewares[0]);
+                expect(mockUse.mock.calls[1][0]).toBe(mockJsonMiddleware);
+
+                const req = createMockReq('OPTIONS', {
+                    Origin: 'https://client.example.com',
+                    Host: 'api.example.com',
+                });
+                const res = createMockRes();
+
+                const nextCalled = runMiddlewares(middlewares, req, res);
+
+                expect(nextCalled).toBe(false);
+                expect(res.status).toHaveBeenCalledWith(200);
+                expect(res.end).toHaveBeenCalled();
+                expect(res.headers['Access-Control-Allow-Origin']).toBe('*');
+                expect(res.headers['Access-Control-Allow-Methods']).toBe('GET, POST, DELETE, OPTIONS');
+                expect(res.headers['Access-Control-Allow-Headers']).toContain('Mcp-Session-Id');
+                expect(res.headers['Access-Control-Allow-Headers']).toContain('Authorization');
+                expect(res.headers['Access-Control-Expose-Headers']).toContain('Mcp-Session-Id');
+
+                // Route-level OPTIONS handler is also registered on start()
+                const mockServer = {
+                    once: jest.fn((event: string, cb: any) => {
+                        if (event === 'listening') cb();
+                    }),
+                    on: jest.fn(),
+                    removeListener: jest.fn(),
+                    close: jest.fn((cb: any) => cb()),
+                };
+                (mockListen as any).mockReturnValue(mockServer);
+                await transport.start();
+
+                const optionsCall = mockOptions.mock.calls.find((call) => call[0] === '/mcp');
+                expect(optionsCall).toBeDefined();
+                const routeRes = createMockRes();
+                (optionsCall![1] as (req: any, res: any) => void)(req, routeRes);
+                expect(routeRes.sendStatus).toHaveBeenCalledWith(200);
+
+                await transport.close();
+            });
+
+            it('sets CORS headers and allows cross-origin POST requests through when enableCors is true (default)', () => {
+                new StreamableHttpTransport();
+                const middlewares = getCustomMiddlewares();
+                expect(middlewares).toHaveLength(1);
+
+                const req = createMockReq('POST', {
+                    Origin: 'https://cross-origin.example.com',
+                    Host: 'api.example.com',
+                });
+                const res = createMockRes();
+
+                const nextCalled = runMiddlewares(middlewares, req, res);
+
+                expect(nextCalled).toBe(true);
+                expect(res.status).not.toHaveBeenCalledWith(403);
+                expect(res.headers['Access-Control-Allow-Origin']).toBe('*');
+                expect(res.headers['Access-Control-Allow-Methods']).toBe('GET, POST, DELETE, OPTIONS');
+                expect(res.headers['Access-Control-Allow-Headers']).toContain('Content-Type');
+                expect(res.headers['Access-Control-Expose-Headers']).toContain('MCP-Protocol-Version');
+            });
+
+            it('rejects mismatched Origin vs Host with 403 and sets no CORS headers when enableCors is false', async () => {
+                const transport = new StreamableHttpTransport({ enableCors: false, endpoint: '/mcp' });
+                const middlewares = getCustomMiddlewares();
+
+                expect(middlewares).toHaveLength(1);
+                expect(mockUse.mock.calls[0][0]).toBe(middlewares[0]);
+                expect(mockUse.mock.calls[1][0]).toBe(mockJsonMiddleware);
+
+                const req = createMockReq('POST', {
+                    Origin: 'https://evil.example.com',
+                    Host: 'api.example.com',
+                });
+                const res = createMockRes();
+
+                const nextCalled = runMiddlewares(middlewares, req, res);
+
+                expect(nextCalled).toBe(false);
+                expect(res.status).toHaveBeenCalledWith(403);
+                expect(res.json).toHaveBeenCalledWith({ error: 'Invalid Origin header' });
+                expect(res.headers['Access-Control-Allow-Origin']).toBeUndefined();
+
+                // Also verify port mismatch on non-localhost origin is rejected
+                const portMismatchReq = createMockReq('POST', {
+                    Origin: 'https://api.example.com:9000',
+                    Host: 'api.example.com:3000',
+                });
+                const portMismatchRes = createMockRes();
+                expect(runMiddlewares(middlewares, portMismatchReq, portMismatchRes)).toBe(false);
+                expect(portMismatchRes.status).toHaveBeenCalledWith(403);
+                expect(portMismatchRes.json).toHaveBeenCalledWith({ error: 'Invalid Origin header' });
+
+                // Does not register CORS OPTIONS route when CORS is disabled
+                const mockServer = {
+                    once: jest.fn((event: string, cb: any) => {
+                        if (event === 'listening') cb();
+                    }),
+                    on: jest.fn(),
+                    removeListener: jest.fn(),
+                    close: jest.fn((cb: any) => cb()),
+                };
+                (mockListen as any).mockReturnValue(mockServer);
+                await transport.start();
+                expect(mockOptions).not.toHaveBeenCalledWith('/mcp', expect.any(Function));
+
+                await transport.close();
+            });
+
+            it('allows matching Origin vs Host without setting CORS headers when enableCors is false', () => {
+                new StreamableHttpTransport({ enableCors: false });
+                const middlewares = getCustomMiddlewares();
+
+                const req = createMockReq('POST', {
+                    Origin: 'https://api.example.com:8443',
+                    Host: 'api.example.com:8443',
+                });
+                const res = createMockRes();
+
+                const nextCalled = runMiddlewares(middlewares, req, res);
+
+                expect(nextCalled).toBe(true);
+                expect(res.status).not.toHaveBeenCalled();
+                expect(res.headers['Access-Control-Allow-Origin']).toBeUndefined();
+            });
+
+            it.each([
+                'http://localhost:5173',
+                'http://127.0.0.1:5173',
+                'http://[::1]:5173',
+            ])('allows localhost Origin (%s) when enableCors is false', (origin) => {
+                new StreamableHttpTransport({ enableCors: false });
+                const middlewares = getCustomMiddlewares();
+
+                const req = createMockReq('POST', {
+                    Origin: origin,
+                    Host: 'api.example.com:3000',
+                });
+                const res = createMockRes();
+
+                const nextCalled = runMiddlewares(middlewares, req, res);
+
+                expect(nextCalled).toBe(true);
+                expect(res.status).not.toHaveBeenCalled();
+                expect(res.headers['Access-Control-Allow-Origin']).toBeUndefined();
+            });
+
+            it('allows requests missing Origin or Host header when enableCors is false', () => {
+                new StreamableHttpTransport({ enableCors: false });
+                const middlewares = getCustomMiddlewares();
+
+                const noOriginRes = createMockRes();
+                expect(
+                    runMiddlewares(middlewares, createMockReq('POST', { Host: 'api.example.com' }), noOriginRes)
+                ).toBe(true);
+                expect(noOriginRes.status).not.toHaveBeenCalled();
+
+                const noHostRes = createMockRes();
+                expect(
+                    runMiddlewares(middlewares, createMockReq('POST', { Origin: 'https://evil.example.com' }), noHostRes)
+                ).toBe(true);
+                expect(noHostRes.status).not.toHaveBeenCalled();
+            });
         });
     });
 
