@@ -77,6 +77,28 @@ describe('StreamableHttpTransport (SDK-delegated host)', () => {
         expect(st.escapeHtml('<script>')).toBe('&lt;script&gt;');
     });
 
+    it('uses NitroStack branding in documentation page CSS tokens, colors, and logo alt', () => {
+        const st = transport as any;
+        st.setServerConfig({ name: 'BrandTest', version: '2.0.0', description: 'Brand check' });
+
+        const html: string = st.generateDocumentationPage([], 'http://localhost:3060/mcp');
+
+        // Logo alt and embedded image
+        expect(html).toMatch(/<img src="data:image\/png;base64,[^"]+" alt="NitroStack Logo" class="logo">/);
+
+        // NitroStack CSS tokens aligned with CLI branding.ts (Signal Blue, Sky Blue, Success Mint)
+        expect(html).toContain('--nitrostack-primary: #187cf4;');
+        expect(html).toContain('--nitrostack-accent: #05a3fd;');
+        expect(html).toContain('--nitrostack-success: #2ab5a5;');
+        expect(html).toContain('--primary: var(--nitrostack-primary);');
+        expect(html).toContain('--accent: var(--nitrostack-accent);');
+        expect(html).toContain('--success: var(--nitrostack-success);');
+
+        // Footer branding and zero legacy NitroCloud references
+        expect(html).toContain('https://nitrostack.ai');
+        expect(html.toLowerCase()).not.toContain('nitrocloud');
+    });
+
     it('detects localhost variants and exposes the Express app', () => {
         const st = transport as any;
         expect(st.isLocalhost('127.0.0.1')).toBe(true);
