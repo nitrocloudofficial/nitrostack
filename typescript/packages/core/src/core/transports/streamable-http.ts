@@ -233,18 +233,16 @@ export class StreamableHttpTransport {
       const __dirname = dirname(__filename);
 
       // Try multiple paths:
-      // 1. From dist/core/transports/streamable-http.js -> ../../../src/assets/nitrocloud.png (package source)
-      // 2. From dist/core/transports/streamable-http.js -> ../../../../src/assets/nitrocloud.png (if in nitrostack package)
-      // 3. From project root (user's project) -> src/assets/nitrocloud.png
+      // 1. From dist/core/transports/streamable-http.js -> ../../../src/assets/logo.png (package source)
+      // 2. From dist/core/transports/streamable-http.js -> ../../../../src/assets/logo.png (nested package layout)
+      // 3. From project root (user's project) -> src/assets/logo.png
+      // 4. From installed @nitrostack/core package in node_modules
       const possiblePaths = [
         join(__dirname, '../../../src/assets/logo.png'),
-        join(__dirname, '../../../src/assets/nitrocloud.png'),
         join(__dirname, '../../../../src/assets/logo.png'),
-        join(__dirname, '../../../../src/assets/nitrocloud.png'),
         join(process.cwd(), 'src/assets/logo.png'),
-        join(process.cwd(), 'src/assets/nitrocloud.png'),
+        join(process.cwd(), 'node_modules/@nitrostack/core/src/assets/logo.png'),
         join(process.cwd(), 'node_modules/nitrostack/src/assets/logo.png'),
-        join(process.cwd(), 'node_modules/nitrostack/src/assets/nitrocloud.png'),
       ];
 
       let logoPath: string | null = null;
@@ -798,45 +796,57 @@ export class StreamableHttpTransport {
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700;800&family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-    /* Premium Dark & Light Themes */
+    /* NitroStack Dark & Light Themes (brand palette aligned with CLI branding.ts) */
     :root {
+      --nitrostack-primary: #187cf4;
+      --nitrostack-primary-hover: #0e66d0;
+      --nitrostack-primary-rgb: 24, 124, 244;
+      --nitrostack-accent: #05a3fd;
+      --nitrostack-success: #2ab5a5;
+      --nitrostack-success-rgb: 42, 181, 165;
       --bg-gradient: radial-gradient(circle at 10% 20%, #0f172a 0%, #020617 90%);
       --bg-card: rgba(30, 41, 59, 0.45);
       --bg-card-hover: rgba(30, 41, 59, 0.65);
       --border-color: rgba(255, 255, 255, 0.08);
-      --border-color-hover: rgba(99, 102, 241, 0.4);
+      --border-color-hover: rgba(var(--nitrostack-primary-rgb), 0.4);
       --text-main: #f8fafc;
       --text-muted: #94a3b8;
-      --primary: #6366f1;
-      --primary-hover: #4f46e5;
-      --primary-rgb: 99, 102, 241;
-      --accent: #a855f7;
-      --success: #10b981;
+      --primary: var(--nitrostack-primary);
+      --primary-hover: var(--nitrostack-primary-hover);
+      --primary-rgb: var(--nitrostack-primary-rgb);
+      --accent: var(--nitrostack-accent);
+      --success: var(--nitrostack-success);
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-display: 'Space Grotesk', sans-serif;
       --font-mono: 'JetBrains Mono', monospace;
       --card-shadow: 0 4px 30px rgba(0, 0, 0, 0.15);
-      --card-shadow-hover: 0 12px 30px rgba(99, 102, 241, 0.12);
+      --card-shadow-hover: 0 12px 30px rgba(var(--nitrostack-primary-rgb), 0.14);
       --codex-badge-bg: #ffffff;
       --logo-bg: rgba(255, 255, 255, 0.04);
     }
     
     .light {
+      --nitrostack-primary: #1468d6;
+      --nitrostack-primary-hover: #0f52ad;
+      --nitrostack-primary-rgb: 20, 104, 214;
+      --nitrostack-accent: #0284c7;
+      --nitrostack-success: #1f9285;
+      --nitrostack-success-rgb: 31, 146, 133;
       --bg-gradient: radial-gradient(circle at 10% 20%, #f8fafc 0%, #e2e8f0 90%);
       --bg-card: rgba(255, 255, 255, 0.65);
       --bg-card-hover: rgba(255, 255, 255, 0.85);
       --border-color: rgba(15, 23, 42, 0.08);
-      --border-color-hover: rgba(79, 70, 229, 0.4);
+      --border-color-hover: rgba(var(--nitrostack-primary-rgb), 0.4);
       --text-main: #0f172a;
       --text-muted: #475569;
-      --primary: #4f46e5;
-      --primary-hover: #3730a3;
-      --primary-rgb: 79, 70, 229;
-      --accent: #7e22ce;
-      --success: #059669;
+      --primary: var(--nitrostack-primary);
+      --primary-hover: var(--nitrostack-primary-hover);
+      --primary-rgb: var(--nitrostack-primary-rgb);
+      --accent: var(--nitrostack-accent);
+      --success: var(--nitrostack-success);
       --font-display: 'Space Grotesk', sans-serif;
       --card-shadow: 0 8px 30px rgba(15, 23, 42, 0.04);
-      --card-shadow-hover: 0 20px 40px rgba(79, 70, 229, 0.12);
+      --card-shadow-hover: 0 20px 40px rgba(var(--nitrostack-primary-rgb), 0.14);
       --codex-badge-bg: #1e1e1e;
       --logo-bg: rgba(15, 23, 42, 0.04);
     }
@@ -1816,7 +1826,7 @@ export class StreamableHttpTransport {
 
     <header>
       <div class="logo-container">
-        <img src="data:image/png;base64,${this.logoBase64 || DEFAULT_LOGO_BASE64}" alt="Logo" class="logo">
+        <img src="data:image/png;base64,${this.logoBase64 || DEFAULT_LOGO_BASE64}" alt="NitroStack Logo" class="logo">
       </div>
       <h1 class="title">${serverName}</h1>
       <span class="version-badge">v${serverVersion}</span>
@@ -2184,8 +2194,8 @@ url = "${mcpEndpoint}"</pre>
         const btn = el.parentNode.querySelector('.btn-copy') || el.parentNode.querySelector('.btn-copy-input');
         const originalText = btn.innerText;
         btn.innerText = 'Copied!';
-        btn.style.background = 'rgba(16, 185, 129, 0.2)';
-        btn.style.borderColor = '#10b981';
+        btn.style.background = 'rgba(var(--nitrostack-success-rgb), 0.2)';
+        btn.style.borderColor = 'var(--nitrostack-success)';
         setTimeout(() => {
           btn.innerText = originalText;
           btn.style.background = '';
@@ -2234,8 +2244,8 @@ url = "${mcpEndpoint}"</pre>
         const btn = el.parentNode.querySelector('.btn-copy');
         const originalText = btn.innerText;
         btn.innerText = 'Copied!';
-        btn.style.background = 'rgba(16, 185, 129, 0.2)';
-        btn.style.borderColor = '#10b981';
+        btn.style.background = 'rgba(var(--nitrostack-success-rgb), 0.2)';
+        btn.style.borderColor = 'var(--nitrostack-success)';
         setTimeout(() => {
           btn.innerText = originalText;
           btn.style.background = '';

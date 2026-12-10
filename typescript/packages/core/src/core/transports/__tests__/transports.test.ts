@@ -42,8 +42,9 @@ jest.unstable_mockModule('uuid', () => ({
 }));
 
 // Mock fs
+const mockReadFileSync = jest.fn(() => Buffer.from('fake-logo'));
 jest.unstable_mockModule('fs', () => ({
-    readFileSync: jest.fn(() => Buffer.from('fake-logo')),
+    readFileSync: mockReadFileSync,
 }));
 
 
@@ -161,6 +162,55 @@ describe('Transports', () => {
 
             transport.on('/custom-route', handler as any);
             expect(mockGet).toHaveBeenCalledWith('/custom-route', handler);
+        });
+
+        it('should load logo from NitroStack logo.png paths without referencing nitrocloud.png', () => {
+            mockReadFileSync.mockImplementation(() => {
+                throw new Error('ENOENT');
+            });
+
+            const transport = new StreamableHttpTransport();
+            const attemptedPaths = mockReadFileSync.mock.calls.map((call: unknown[]) => String(call[0]));
+
+            expect(attemptedPaths.length).toBeGreaterThan(0);
+            expect(attemptedPaths.every((p) => p.endsWith('logo.png'))).toBe(true);
+            expect(attemptedPaths.some((p) => p.includes('nitrocloud'))).toBe(false);
+            expect(attemptedPaths.some((p) => p.includes('@nitrostack/core'))).toBe(true);
+
+            // Falls back to embedded default logo in docs HTML with NitroStack alt text
+            const html: string = (transport as any).generateDocumentationPage([], 'http://localhost:3000/mcp');
+            expect(html).toMatch(/<img src="data:image\/png;base64,[^"]+" alt="NitroStack Logo" class="logo">/);
+
+            mockReadFileSync.mockImplementation(() => Buffer.from('fake-logo'));
+        });
+
+        it('should align documentation page CSS variables and colors with NitroStack branding', () => {
+            const transport = new StreamableHttpTransport();
+            transport.setServerConfig({ name: 'Test MCP', version: '1.0.0', description: 'Docs branding test' });
+
+            const html: string = (transport as any).generateDocumentationPage([], 'http://localhost:3000/mcp');
+
+            // Dark theme (:root) brand tokens aligned with CLI branding.ts
+            expect(html).toContain('--nitrostack-primary: #187cf4;');
+            expect(html).toContain('--nitrostack-primary-rgb: 24, 124, 244;');
+            expect(html).toContain('--nitrostack-accent: #05a3fd;');
+            expect(html).toContain('--nitrostack-success: #2ab5a5;');
+            expect(html).toContain('--primary: var(--nitrostack-primary);');
+            expect(html).toContain('--accent: var(--nitrostack-accent);');
+            expect(html).toContain('--success: var(--nitrostack-success);');
+
+            // Light theme (.light) brand token overrides
+            expect(html).toContain('--nitrostack-primary: #1468d6;');
+            expect(html).toContain('--nitrostack-accent: #0284c7;');
+            expect(html).toContain('--nitrostack-success: #1f9285;');
+
+            // Copy feedback uses NitroStack success token rather than hardcoded emerald
+            expect(html).toContain("btn.style.borderColor = 'var(--nitrostack-success)';");
+
+            // Logo alt & zero legacy NitroCloud branding
+            expect(html).toContain('alt="NitroStack Logo"');
+            expect(html).toContain('https://nitrostack.ai');
+            expect(html.toLowerCase()).not.toContain('nitrocloud');
         });
     });
 
