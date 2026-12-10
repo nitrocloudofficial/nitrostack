@@ -98,8 +98,11 @@ import {
     RateLimit,
     getRateLimitMetadata,
     resetRateLimit,
-    InMemoryRateLimitStorage
+    resetMethodRateLimit,
+    InMemoryRateLimitStorage,
+    RateLimitStorage,
 } from '../rate-limit.decorator.js';
+import { RateLimitError } from '../../errors.js';
 
 describe('RateLimit Decorator', () => {
     beforeEach(() => {
@@ -139,6 +142,119 @@ describe('RateLimit Decorator', () => {
             method() { return 'ok'; }
         }
         expect(getRateLimitMetadata(new TestClass(), 'method')!.window).toBe('1s');
+    });
+
+    it('should expose resetAt and retryAfterSeconds when storage returns RateLimitResult', async () => {
+        const storage = new InMemoryRateLimitStorage();
+        const first = storage.increment('probe', 30_000);
+        expect(first.count).toBe(1);
+        expect(first.resetAt).toBeGreaterThan(Date.now());
+
+        class TestClass {
+            @RateLimit({ requests: 1, window: '1m', storage })
+            async method() { return 'ok'; }
+        }
+        const instance = new TestClass();
+        await expect(instance.method()).resolves.toBe('ok');
+
+        let caught: unknown;
+        try {
+            await instance.method();
+        } catch (err) {
+            caught = err;
+        }
+        expect(caught).toBeInstanceOf(RateLimitError);
+        const rlErr = caught as RateLimitError;
+        expect(rlErr.message).toMatch(/Rate limit exceeded.*Try again in \d+s/);
+        expect(rlErr.details).toEqual(
+            expect.objectContaining({
+                limit: 1,
+                count: 2,
+                window: '1m',
+                resetAt: expect.any(Number),
+                retryAfterSeconds: expect.any(Number),
+            })
+        );
+    });
+
+    it('should remain backwards-compatible with custom storage returning a plain number', async () => {
+        const counts = new Map<string, number>();
+        const legacyStorage: RateLimitStorage = {
+            increment: (key) => {
+                const next = (counts.get(key) ?? 0) + 1;
+                counts.set(key, next);
+                return next;
+            },
+            reset: (key) => { counts.delete(key); },
+        };
+
+        class LegacyTool {
+            @RateLimit({ requests: 1, window: '1m', storage: legacyStorage })
+            async run() { return 'ok'; }
+        }
+        const tool = new LegacyTool();
+        await expect(tool.run()).resolves.toBe('ok');
+
+        let caught: unknown;
+        try {
+            await tool.run();
+        } catch (err) {
+            caught = err;
+        }
+        expect(caught).toBeInstanceOf(RateLimitError);
+        const rlErr = caught as RateLimitError;
+        expect(rlErr.message).toBe('Rate limit exceeded. Maximum 1 requests per 1m');
+        expect(rlErr.details).toEqual({ limit: 1, count: 2, window: '1m' });
+    });
+
+    it('should reset custom storage via resetRateLimit(key, storage) and resetMethodRateLimit', async () => {
+        const customStorage = new InMemoryRateLimitStorage();
+        class CustomStorageTool {
+            @RateLimit({
+                requests: 1,
+                window: '1m',
+                storage: customStorage,
+                key: (ctx) => ctx.auth?.subject || 'anonymous',
+            })
+            async run(_input: unknown, _ctx?: unknown) { return 'ok'; }
+        }
+        const tool = new CustomStorageTool();
+        const ctx = { auth: { subject: 'alice' } };
+
+        await expect(tool.run({}, ctx)).resolves.toBe('ok');
+        await expect(tool.run({}, ctx)).rejects.toThrow(RateLimitError);
+
+        // Explicit storage passed to resetRateLimit
+        await resetRateLimit('CustomStorageTool:run:alice', customStorage);
+        await expect(tool.run({}, ctx)).resolves.toBe('ok');
+        await expect(tool.run({}, ctx)).rejects.toThrow(RateLimitError);
+
+        // Method-aware reset resolves storage from decorator metadata
+        await resetMethodRateLimit(tool, 'run', 'alice');
+        await expect(tool.run({}, ctx)).resolves.toBe('ok');
+    });
+
+    it('should fail closed by default and fail open when onStorageError is open', async () => {
+        const brokenStorage: RateLimitStorage = {
+            increment: async () => { throw new Error('Redis connection refused'); },
+            reset: async () => { },
+        };
+
+        class FailClosedTool {
+            @RateLimit({ requests: 5, window: '1m', storage: brokenStorage })
+            async run(_input: unknown, _ctx?: unknown) { return 'ok'; }
+        }
+        class FailOpenTool {
+            @RateLimit({ requests: 5, window: '1m', storage: brokenStorage, onStorageError: 'open' })
+            async run(_input: unknown, _ctx?: unknown) { return 'ok'; }
+        }
+
+        const warn = jest.fn();
+        const ctx = { logger: { info: jest.fn(), warn } };
+
+        await expect(new FailClosedTool().run({}, ctx)).rejects.toThrow('Redis connection refused');
+        await expect(new FailOpenTool().run({}, ctx)).resolves.toBe('ok');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('failing open'));
     });
 });
 
