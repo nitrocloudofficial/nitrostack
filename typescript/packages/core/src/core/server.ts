@@ -1387,6 +1387,20 @@ export class NitroStackServer {
           context.logger.info(`Tool response includes structured content for component: ${component.id}`);
         }
 
+        // MCP requires structuredContent for every tool that advertises an
+        // outputSchema, component or not: a client validates the result
+        // against that schema, so a tool with a schema and no component used
+        // to fail on every call. The plain object the tool returned is the
+        // structured content in that case.
+        if (
+          !tool.hasComponent() &&
+          tool.outputSchema &&
+          response.structuredContent === undefined &&
+          !isCallToolResult
+        ) {
+          response.structuredContent = result as JsonValue;
+        }
+
         return response;
       } catch (error) {
         this.stats.errors++;
